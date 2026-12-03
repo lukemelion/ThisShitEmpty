@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fffc00">
+  <title>Ping — Chat</title>
+  <link rel="icon" href="Icon.png" type="image/png">
+  <link rel="stylesheet" href="Style.css">
+</head>
+<body>
+  <main class="auth-shell" id="auth-view">
+    <section class="auth-card">
+      <a class="brand" href="#" aria-label="Ping home"><span class="brand-mark">p</span><span>ping</span></a>
+      <p class="eyebrow">YOUR PEOPLE, YOUR WAY</p>
+      <h1 id="auth-heading">A little closer.</h1>
+      <p class="muted" id="auth-copy">Sign in to pick up where your conversations left off.</p>
+      <form id="auth-form">
+        <label id="name-field" class="hidden">Display name<input name="displayName" autocomplete="name" maxlength="40"></label>
+        <label>Username
+          <div class="handle-input"><span>@</span><input name="username" required autocomplete="username" minlength="4" maxlength="28" placeholder="lukeharris017"></div>
+          <small id="username-help">Use your handle followed by your chosen 3-digit number.</small>
+        </label>
+        <label id="suffix-field" class="hidden">Choose your 3-digit number<input name="suffix" inputmode="numeric" pattern="[0-9]{3}" maxlength="3" placeholder="017"></label>
+        <label>Password<input name="password" type="password" required autocomplete="current-password" minlength="8"></label>
+        <button class="button button-dark full-width" type="submit" id="auth-submit">Sign in</button>
+        <p class="form-error" id="auth-error" role="alert"></p>
+      </form>
+      <p class="switch-auth"><span id="switch-copy">New here?</span> <button class="text-button" id="auth-switch" type="button">Create an account</button></p>
+      <p class="tiny muted">By continuing, use this app respectfully and follow your school's rules.</p>
+    </section>
+  </main>
+
+  <div class="app hidden" id="app-view">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <a class="brand" href="#"><span class="brand-mark">p</span><span>ping</span></a>
+        <button class="icon-button mobile-close" id="close-sidebar" aria-label="Close menu">×</button>
+      </div>
+      <div class="profile-card">
+        <span class="avatar avatar-large" id="my-avatar">?</span>
+        <div class="profile-copy"><strong id="my-name">You</strong><span id="my-handle">@you</span></div>
+        <button class="icon-button" id="settings-button" aria-label="Open settings">⚙</button>
+      </div>
+      <button class="status-button" id="status-button"><span class="status-dot"></span><span id="my-status">Set a status</span><span class="edit-mark">＋</span></button>
+      <div class="section-label"><span>MESSAGES</span><button class="text-button small" id="new-chat">＋ New</button></div>
+      <nav class="conversation-list" id="conversation-list" aria-label="Conversations"></nav>
+      <div class="sidebar-footer">
+        <button class="nav-link" data-view="discover"><span>⌕</span> Find people</button>
+        <button class="nav-link" data-view="stories"><span>◉</span> Stories</button>
+        <button class="nav-link" data-view="global"><span>◎</span> Global chat</button>
+        <button class="nav-link hidden" id="admin-link" data-view="admin"><span>▦</span> Admin dashboard</button>
+        <button class="nav-link" id="logout-button"><span>↪</span> Sign out</button>
+      </div>
+    </aside>
+
+    <section class="main-panel">
+      <header class="topbar">
+        <button class="icon-button mobile-menu" id="open-sidebar" aria-label="Open menu">☰</button>
+        <div><p class="eyebrow" id="top-eyebrow">YOUR INBOX</p><h2 id="page-title">Messages</h2></div>
+        <div class="topbar-actions"><button class="button button-yellow" id="top-new-chat">＋ New chat</button></div>
+      </header>
+      <div class="workspace" id="workspace">
+        <section class="welcome-panel" id="welcome-panel">
+          <div class="welcome-art"><span>✦</span><span>✧</span><div class="art-bubble">hey!</div></div>
+          <p class="eyebrow">GOOD VIBES, DELIVERED</p>
+          <h1>Make the first<br>move.</h1>
+          <p class="muted">Find a friend, start a group, or jump into the global chat.</p>
+          <button class="button button-dark" id="welcome-find">Find people <span>→</span></button>
+        </section>
+        <section class="conversation-view hidden" id="conversation-view">
+          <header class="chat-header" id="chat-header"></header>
+          <div class="message-list" id="message-list" aria-live="polite"></div>
+          <form class="composer" id="message-form">
+            <input id="message-input" name="message" maxlength="2000" autocomplete="off" placeholder="Send a message..." required aria-label="Message">
+            <button type="submit" class="send-button" aria-label="Send message">↑</button>
+          </form>
+          <p class="chat-note" id="chat-note"></p>
+        </section>
+        <section class="content-view hidden" id="content-view"></section>
+      </div>
+    </section>
+    <div class="sidebar-scrim hidden" id="sidebar-scrim"></div>
+  </div>
+  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+  <script src="Script.js" defer></script>
+</body>
+</html>

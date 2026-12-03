@@ -1,0 +1,84 @@
+{
+    "chats": {
+        "dm_99ee147e5c2c2466facf215201ca30f5cf901eb0f52f31c1182f371a680a624d": {
+            "id": "dm_99ee147e5c2c2466facf215201ca30f5cf901eb0f52f31c1182f371a680a624d",
+            "participants": [
+                "fd2cbf394d024b458a0dcedd81512cc3",
+                "0117d338fafb55a321eb54402f55bf52"
+            ],
+            "messages": [
+                {
+                    "id": "ec747a5657ae91e72c12ae7f",
+                    "userId": "fd2cbf394d024b458a0dcedd81512cc3",
+                    "username": "lachlanmowbray124",
+                    "displayName": "Lachie",
+                    "text": "Hello",
+                    "createdAt": "2026-12-03T03:21:01+00:00",
+                    "seenBy": [
+                        "0117d338fafb55a321eb54402f55bf52"
+                    ]
+                },
+                {
+                    "id": "e65096c9e51eaec2960e803b",
+                    "userId": "0117d338fafb55a321eb54402f55bf52",
+                    "username": "lukeharris017",
+                    "displayName": "Luke HARRIS",
+                    "text": "Hello",
+                    "createdAt": "2026-12-03T03:23:16+00:00",
+                    "seenBy": [
+                        "fd2cbf394d024b458a0dcedd81512cc3"
+                    ]
+                }
+            ]
+        },
+        "dm_acb825d54b1f5a9ed1034308114abe6910760993afc8d76e36374a2b6d30182d": {
+            "id": "dm_acb825d54b1f5a9ed1034308114abe6910760993afc8d76e36374a2b6d30182d",
+            "participants": [
+                "afb67390027d6427fc950a4dfd39b5da",
+                "0117d338fafb55a321eb54402f55bf52"
+            ],
+            "messages": [
+                {
+                    "id": "a60082617ba1eb66737bf801",
+                    "userId": "afb67390027d6427fc950a4dfd39b5da",
+                    "username": "tylersmolenaars699",
+                    "displayName": "tyler",
+                    "text": "hey luke",
+                    "seenBy": [
+                        "0117d338fafb55a321eb54402f55bf52"
+                    ],
+                    "createdAt": "2026-12-03T03:50:20+00:00"
+                },
+                {
+                    "id": "20edaa13316f85f7616fea82",
+                    "userId": "0117d338fafb55a321eb54402f55bf52",
+                    "username": "lukeharris017",
+                    "displayName": "Luke HARRIS",
+                    "text": "WSG",
+                    "seenBy": [
+                        "afb67390027d6427fc950a4dfd39b5da"
+                    ],
+                    "createdAt": "2026-12-03T03:50:30+00:00"
+                }
+            ]
+        },
+        "dm_5488a12932855fe16828a97be0351e529c31aef9c98f4b1f36ef88c0cc1e8aa4": {
+            "id": "dm_5488a12932855fe16828a97be0351e529c31aef9c98f4b1f36ef88c0cc1e8aa4",
+            "participants": [
+                "0117d338fafb55a321eb54402f55bf52",
+                "9dd2e02f46e1869387af9478b4857441"
+            ],
+            "messages": [
+                {
+                    "id": "ecf671137a92197c3a5abf8c",
+                    "userId": "0117d338fafb55a321eb54402f55bf52",
+                    "username": "lukeharris017",
+                    "displayName": "Luke HARRIS",
+                    "text": "Hey",
+                    "seenBy": [],
+                    "createdAt": "2026-12-03T03:54:50+00:00"
+                }
+            ]
+        }
+    }
+}

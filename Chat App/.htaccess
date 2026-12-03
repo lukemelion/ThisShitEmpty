@@ -1,0 +1,4 @@
+Options -Indexes
+<FilesMatch "^(Users|DMs|Groups)\.json$">
+  Require all denied
+</FilesMatch>
