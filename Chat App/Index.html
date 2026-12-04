@@ -38,7 +38,7 @@
         <button class="icon-button mobile-close" id="close-sidebar" aria-label="Close menu">×</button>
       </div>
       <div class="profile-card">
-        <span class="avatar avatar-large" id="my-avatar">?</span>
+        <button class="profile-avatar" id="my-avatar" type="button" aria-label="View your profile"></button>
         <div class="profile-copy"><strong id="my-name">You</strong><span id="my-handle">@you</span></div>
         <button class="icon-button" id="settings-button" aria-label="Open settings">⚙</button>
       </div>
@@ -82,7 +82,9 @@
     </section>
     <div class="sidebar-scrim hidden" id="sidebar-scrim"></div>
   </div>
+  <div id="overlay-root"></div>
   <div class="toast-region" id="toast-region" aria-live="polite"></div>
+  <audio id="notification-sound" src="notify.wav" preload="none"></audio>
   <script src="Script.js" defer></script>
 </body>
 </html>

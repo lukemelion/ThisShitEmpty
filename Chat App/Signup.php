@@ -102,16 +102,33 @@ function require_csrf(): void
     }
 }
 
-function public_user(array $user): array
+function public_user(array $user, bool $includeStatusImage = true, ?string $viewerId = null): array
 {
-    return [
+    $statusExpiresAt = (string)($user['statusExpiresAt'] ?? '');
+    $statusIsActive = $statusExpiresAt !== '' && strtotime($statusExpiresAt) > time();
+    $statusVisibility = (string)($user['statusVisibility'] ?? 'public');
+    $canViewStatus = $viewerId === null
+        || $viewerId === (string)$user['id']
+        || $statusVisibility === 'public'
+        || ($statusVisibility === 'contacts' && in_array($viewerId, $user['contacts'] ?? [], true));
+    $statusIsVisible = $statusIsActive && $canViewStatus;
+    $public = [
         'id' => $user['id'],
         'username' => $user['username'],
         'displayName' => $user['displayName'],
-        'status' => $user['status'] ?? '',
-        'statusImage' => $user['statusImage'] ?? null,
+        'status' => $statusIsVisible ? ($user['status'] ?? '') : '',
+        'profileImage' => $user['profileImage'] ?? null,
+        'hasStatus' => $statusIsVisible && (trim((string)($user['status'] ?? '')) !== '' || !empty($user['statusImage'])),
         'disabled' => (bool)($user['disabled'] ?? false),
     ];
+    if ($includeStatusImage) {
+        $public['statusImage'] = $statusIsVisible ? ($user['statusImage'] ?? null) : null;
+    }
+    if ($viewerId === null || $viewerId === (string)$user['id']) {
+        $public['statusVisibility'] = $statusVisibility;
+        $public['statusExpiresAt'] = $statusIsActive ? $statusExpiresAt : null;
+    }
+    return $public;
 }
 
 function find_user_by_id(array $users, string $id): ?array

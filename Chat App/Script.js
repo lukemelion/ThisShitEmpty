@@ -10,13 +10,36 @@
     messageForm: $("#message-form"), messageInput: $("#message-input"), chatNote: $("#chat-note"),
     conversationList: $("#conversation-list"), toastRegion: $("#toast-region"),
   };
-  const state = { user: null, csrf: "", admin: false, authMode: "login", view: "welcome", current: null, contacts: [], groups: [], unreadCounts: {}, pollTimer: null, unreadTimer: null, pageTitle: "Messages", mobileOpen: false };
+  const state = { user: null, csrf: "", admin: false, authMode: "login", view: "welcome", current: null, contacts: [], conversations: [], groups: [], people: [], unreadCounts: {}, mutedConversations: new Set(), notificationIds: {}, notificationsReady: false, pollTimer: null, unreadTimer: null, pageTitle: "Messages", mobileOpen: false };
 
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[char]);
   const handle = (username) => `@${username}`;
   const initials = (name) => String(name || "?").trim().slice(0, 1).toUpperCase();
+  const avatarMarkup = (person, size = "") => {
+    const ring = person.hasActiveStory || person.hasStatus;
+    const contents = `<span class="avatar ${size}">${person.profileImage ? `<img src="${escapeHtml(person.profileImage)}" alt="">` : escapeHtml(initials(person.displayName))}</span>`;
+    return person.available === false
+      ? `<span class="profile-avatar">${contents}</span>`
+      : `<button type="button" class="profile-avatar${ring ? " has-ring" : ""}" data-profile-id="${escapeHtml(person.id)}" aria-label="View ${escapeHtml(person.displayName)}'s profile">${contents}</button>`;
+  };
+  const mediaMarkup = (media, className = "feed-media-item") => media.map((item) => item.type === "video"
+    ? `<video class="${className}" controls playsinline preload="metadata" src="${escapeHtml(item.data)}"></video>`
+    : `<img class="${className}" src="${escapeHtml(item.data)}" alt="Shared photo">`).join("");
+  const updateMyAvatar = () => {
+    const currentAvatar = $("#my-avatar");
+    if (!currentAvatar || !state.user) return;
+    if (state.admin) {
+      currentAvatar.classList.remove("has-ring");
+      currentAvatar.innerHTML = `<span class="avatar avatar-large">${escapeHtml(initials(state.user.displayName))}</span>`;
+      currentAvatar.removeAttribute("data-profile-id");
+      return;
+    }
+    currentAvatar.outerHTML = avatarMarkup(state.user, "avatar-large");
+    $("#my-avatar").id = "my-avatar";
+    $("#my-avatar").setAttribute("aria-label", "View your profile");
+  };
   const formatTime = (value) => {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -48,6 +71,12 @@
     elements.toastRegion.append(node);
     window.setTimeout(() => node.remove(), 3200);
   };
+  const playNotificationSound = () => {
+    const sound = $("#notification-sound");
+    if (!sound || sound.error) return;
+    sound.currentTime = 0;
+    sound.play().catch((error) => console.warn("Could not play notify.wav.", error));
+  };
   const closeMobileMenu = () => {
     $(".sidebar").classList.remove("open");
     $("#sidebar-scrim").classList.add("hidden");
@@ -66,7 +95,26 @@
   const refreshUnreadCounts = async () => {
     if (state.admin || !state.user) return;
     const data = await chatApi("unread_counts");
+    const nextNotifications = data.notifications || {};
+    const nextMuted = new Set(data.mutedConversations || []);
+    const hasNewUnmutedMessage = state.notificationsReady && Object.entries(nextNotifications).some(
+      ([conversation, messageId]) => messageId !== state.notificationIds[conversation] && !nextMuted.has(conversation)
+    );
+    if (hasNewUnmutedMessage) {
+      playNotificationSound();
+    }
+    state.notificationIds = nextNotifications;
+    state.mutedConversations = nextMuted;
+    state.notificationsReady = true;
     state.unreadCounts = data.counts || {};
+    if (state.user.statusExpiresAt && Date.parse(state.user.statusExpiresAt) <= Date.now()) {
+      state.user.status = "";
+      state.user.statusImage = null;
+      state.user.statusExpiresAt = null;
+      state.user.hasStatus = false;
+      updateMyAvatar();
+      $("#my-status").textContent = "Set a status";
+    }
     elements.conversationList.querySelectorAll(".conversation-item[data-kind='dm']").forEach((item) => {
       const count = state.unreadCounts[item.dataset.id] || 0;
       const badge = $(".unread-badge", item);
@@ -90,12 +138,21 @@
     elements.appView.classList.remove("hidden");
     $("#my-name").textContent = state.user.displayName;
     $("#my-handle").textContent = handle(state.user.username);
-    $("#my-avatar").textContent = initials(state.user.displayName);
     $("#my-status").textContent = state.user.status || (state.user.statusImage ? "Photo status" : "Set a status");
+    updateMyAvatar();
     $("#admin-link").classList.toggle("hidden", !state.admin);
     document.body.classList.toggle("dark", localStorage.getItem("ping-dark-mode") === "true");
+    state.notificationsReady = false;
+    state.notificationIds = {};
+    state.mutedConversations = new Set();
+    state.unreadCounts = {};
     if (!state.admin) {
       await Promise.all([loadContacts(), loadGroups()]);
+      const feed = await chatApi("feed");
+      state.people = feed.users || [];
+      const currentUser = state.people.find((person) => person.id === state.user.id);
+      if (currentUser) state.user = { ...state.user, ...currentUser, statusImage: currentUser.hasStatus ? state.user.statusImage ?? null : null };
+      updateMyAvatar();
       await refreshUnreadCounts();
       clearInterval(state.unreadTimer);
       state.unreadTimer = window.setInterval(() => refreshUnreadCounts().catch((error) => console.error(error)), 5000);
@@ -151,29 +208,133 @@
     const data = await chatApi("groups");
     state.groups = data.groups || [];
   };
+  const loadConversations = async () => {
+    const data = await chatApi("conversations");
+    state.conversations = data.conversations || [];
+  };
   const renderConversationList = async () => {
     if (state.admin) {
       elements.conversationList.innerHTML = `<p class="muted" style="padding:8px;font-size:11px">Admin account</p>`;
       return;
     }
-    await Promise.all([loadContacts(), loadGroups()]);
+    await Promise.all([loadContacts(), loadConversations(), loadGroups()]);
+    const directMessages = new Map(state.contacts.map((person) => [person.id, {
+      kind: "dm", id: person.id, name: person.displayName, username: person.username,
+      caption: handle(person.username), available: true, profileImage: person.profileImage,
+      hasStatus: person.hasStatus, hasActiveStory: person.hasActiveStory,
+      muted: Boolean(person.muted || state.mutedConversations.has(`dm:${person.id}`)),
+    }]));
+    for (const conversation of state.conversations) {
+      directMessages.set(conversation.id, {
+        kind: "dm", ...conversation, hasConversation: true, canDeleteForEveryone: true, name: conversation.displayName,
+        caption: conversation.available ? handle(conversation.username) : "Account unavailable",
+      });
+    }
+    const conversationOrder = new Map(state.conversations.map((conversation, index) => [conversation.id, index]));
     const items = [
-      ...state.contacts.map((person) => ({ kind: "dm", id: person.id, name: person.displayName, username: person.username, caption: handle(person.username) })),
-      ...state.groups.map((group) => ({ kind: "group", id: group.id, name: group.name, caption: `${group.memberCount} people` })),
+      ...[...directMessages.values()].sort((first, second) => {
+        const firstOrder = conversationOrder.get(first.id);
+        const secondOrder = conversationOrder.get(second.id);
+        if (firstOrder === undefined) return secondOrder === undefined ? 0 : 1;
+        if (secondOrder === undefined) return -1;
+        return firstOrder - secondOrder;
+      }),
+      ...state.groups.map((group) => ({
+        kind: "group", ...group, caption: `${group.memberCount} people`,
+        muted: Boolean(group.muted || state.mutedConversations.has(`group:${group.id}`)),
+      })),
     ];
     elements.conversationList.innerHTML = items.length ? items.map((item) => `
-      <button class="conversation-item" data-kind="${item.kind}" data-id="${item.id}">
-        <span class="avatar">${escapeHtml(initials(item.name))}</span>
-        <span class="item-copy"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.caption)}</small></span>
+      <div class="conversation-item" data-kind="${item.kind}" data-id="${item.id}">
+        ${item.kind === "dm" ? avatarMarkup({ ...state.people.find((person) => person.id === item.id), ...item }, "conversation-avatar") : `<span class="avatar">${escapeHtml(initials(item.name))}</span>`}
+        <button type="button" class="conversation-open"><span class="item-copy"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.latestMessage || item.caption)}</small></span></button>
+        ${item.muted ? `<span class="muted-mark" title="Muted" aria-label="Muted">🔕</span>` : ""}
         ${item.kind === "dm" && state.unreadCounts[item.id] ? `<span class="unread-badge">${state.unreadCounts[item.id]}</span>` : ""}
+        <div class="conversation-actions">
+          <button type="button" class="conversation-menu-toggle" aria-label="Conversation options" aria-expanded="false">⋯</button>
+          <div class="conversation-menu hidden">
+            <button type="button" data-conversation-action="mute">${item.muted ? "Unmute" : "Mute"}</button>
+            <button type="button" data-conversation-action="hide">${item.kind === "group" ? "Leave group" : "Hide for me"}</button>
+            ${item.kind === "dm" && item.hasConversation || item.kind === "group" && item.isOwner
+              ? `<button type="button" class="danger-action" data-conversation-action="delete-everyone">Delete for everyone</button>` : ""}
+          </div>
+        </div>
         ${item.kind === "group" ? `<span class="item-kind">GROUP</span>` : ""}
-      </button>`).join("") : `<p class="muted" style="padding:8px;font-size:11px">Your conversations will show up here.</p>`;
+      </div>`).join("") : `<p class="muted" style="padding:8px;font-size:11px">Your conversations will show up here.</p>`;
     elements.conversationList.querySelectorAll(".conversation-item").forEach((button) => {
-      button.addEventListener("click", () => {
+      button.querySelector(".conversation-open").addEventListener("click", () => {
         const item = items.find((entry) => entry.id === button.dataset.id);
         openItem(item);
       });
+      const menuToggle = $(".conversation-menu-toggle", button);
+      const menu = $(".conversation-menu", button);
+      menuToggle.addEventListener("click", (event) => {
+        event.stopPropagation();
+        elements.conversationList.querySelectorAll(".conversation-menu").forEach((otherMenu) => {
+          if (otherMenu !== menu) {
+            otherMenu.classList.add("hidden");
+            $(".conversation-menu-toggle", otherMenu.parentElement).setAttribute("aria-expanded", "false");
+          }
+        });
+        const opening = menu.classList.contains("hidden");
+        menu.classList.toggle("hidden", !opening);
+        menuToggle.setAttribute("aria-expanded", String(opening));
+      });
+      menu.querySelectorAll("[data-conversation-action]").forEach((action) => action.addEventListener("click", async (event) => {
+        event.stopPropagation();
+        const item = items.find((entry) => entry.id === button.dataset.id);
+        try {
+          await manageConversation(item, action.dataset.conversationAction);
+        } catch (error) {
+          toast(error.message);
+        }
+      }));
     });
+  };
+  const manageConversation = async (item, action) => {
+    if (action === "mute") {
+      const muted = !item.muted;
+      const data = await postChat("mute_conversation", { kind: item.kind, id: item.id, muted });
+      item.muted = data.muted;
+      const muteKey = `${item.kind}:${item.id}`;
+      if (data.muted) state.mutedConversations.add(muteKey);
+      else state.mutedConversations.delete(muteKey);
+      if (state.current?.kind === item.kind && state.current.id === item.id) {
+        state.current.muted = data.muted;
+        const muteButton = $("#mute-button");
+        if (muteButton) {
+          muteButton.textContent = data.muted ? "🔕" : "🔔";
+          muteButton.title = data.muted ? "Unmute this chat" : "Mute this chat";
+          muteButton.setAttribute("aria-label", muteButton.title);
+        }
+      }
+      await renderConversationList();
+      $(`.conversation-item[data-id="${CSS.escape(item.id)}"]`)?.classList.add("active");
+      toast(data.muted ? "Chat muted." : "Chat unmuted.");
+      return;
+    }
+
+    const deleteForEveryone = action === "delete-everyone";
+    const subject = item.kind === "group" ? `group “${item.name}”` : `conversation with ${item.name}`;
+    const prompt = deleteForEveryone
+      ? `Permanently delete this ${subject} for everyone? This cannot be undone.`
+      : item.kind === "group" ? `Leave ${subject}? It will be removed from your chats.`
+        : `Hide this ${subject} from your chats? Other people will keep their history.`;
+    if (!confirm(prompt)) return;
+    await postChat("delete_conversation", {
+      kind: item.kind,
+      id: item.id,
+      scope: deleteForEveryone ? "everyone" : "me",
+    });
+    state.mutedConversations.delete(`${item.kind}:${item.id}`);
+    if (item.kind === "dm") {
+      delete state.unreadCounts[item.id];
+      updateDocumentTitle();
+    }
+    const isCurrent = state.current?.kind === item.kind && state.current.id === item.id;
+    await renderConversationList();
+    if (isCurrent) showView("welcome");
+    toast(deleteForEveryone ? "Conversation deleted for everyone." : item.kind === "group" ? "You left the group." : "Conversation hidden.");
   };
   const openItem = async (item) => {
     if (!item) return;
@@ -190,13 +351,23 @@
     elements.welcome.classList.add("hidden");
     elements.content.classList.add("hidden");
     elements.conversation.classList.remove("hidden");
+    const muteKey = `${state.current.kind}:${state.current.id}`;
+    const muted = state.mutedConversations.has(muteKey) || Boolean(state.current.muted);
     elements.chatHeader.innerHTML = `
-      <span class="avatar">${escapeHtml(initials(state.current.name))}</span>
+      ${state.current.kind === "dm" ? avatarMarkup(state.people.find((person) => person.id === state.current.id) || { ...state.current, hasStatus: false, hasActiveStory: false }) : `<span class="avatar">${escapeHtml(initials(state.current.name))}</span>`}
       <div class="header-copy"><strong>${escapeHtml(state.current.name)}</strong><small>${escapeHtml(state.current.caption || (state.current.kind === "global" ? "Messages are visible to everyone." : ""))}</small></div>
-      ${state.current.kind === "dm" ? `<div class="header-actions"><button class="icon-button" id="block-button" title="Block this person" aria-label="Block this person">⊘</button></div>` : ""}`;
-    elements.messageForm.classList.remove("hidden");
-    elements.messageInput.disabled = false;
-    elements.chatNote.textContent = state.current.kind === "global" ? "Be kind. Keep personal information private." : "";
+      ${!state.admin ? `<div class="header-actions"><button class="icon-button" id="mute-button" title="${muted ? "Unmute this chat" : "Mute this chat"}" aria-label="${muted ? "Unmute this chat" : "Mute this chat"}">${muted ? "🔕" : "🔔"}</button>${state.current.kind === "dm" && state.current.available !== false ? `<button class="icon-button" id="block-button" title="Block this person" aria-label="Block this person">⊘</button>` : ""}</div>` : ""}`;
+    elements.messageForm.classList.toggle("hidden", state.current.kind === "dm" && state.current.available === false);
+    elements.messageInput.disabled = state.current.kind === "dm" && state.current.available === false;
+    elements.chatNote.textContent = state.current.kind === "global" ? "Be kind. Keep personal information private."
+      : state.current.kind === "dm" && state.current.available === false ? "This account is no longer available. This conversation is read-only." : "";
+    $("#mute-button")?.addEventListener("click", async () => {
+      try {
+        await manageConversation(state.current, "mute");
+      } catch (error) {
+        toast(error.message);
+      }
+    });
     $("#block-button")?.addEventListener("click", async () => {
       if (!confirm(`Block ${state.current.name}? They won't be able to message you.`)) return;
       try {
@@ -240,9 +411,8 @@
         const data = await chatApi("users", { q: search.value.trim() });
         $("#people-list").innerHTML = data.users.length ? data.users.map((person) => `
           <article class="person-row">
-            <span class="avatar">${escapeHtml(initials(person.displayName))}</span>
-            <div class="person-copy"><strong>${escapeHtml(person.displayName)}</strong><small>${escapeHtml(handle(person.username))}${person.status ? ` · ${escapeHtml(person.status)}` : person.statusImage ? " · Photo status" : ""}</small></div>
-            ${person.statusImage ? `<img class="status-thumbnail" src="${escapeHtml(person.statusImage)}" alt="Status photo from ${escapeHtml(person.displayName)}">` : ""}
+            ${avatarMarkup(person)}
+            <div class="person-copy"><strong>${escapeHtml(person.displayName)}</strong><small>${escapeHtml(handle(person.username))}${person.status ? ` · ${escapeHtml(person.status)}` : person.hasStatus ? " · Status update" : ""}</small></div>
             <button class="button ${person.isContact ? "button-dark" : "button-yellow"}" data-user="${person.id}" ${person.isContact ? "disabled" : ""}>${person.isContact ? "Added" : "Add"}</button>
           </article>`).join("") : `<p class="muted">No people found. Try another search.</p>`;
         $("#people-list").querySelectorAll("button[data-user]").forEach((button) => button.addEventListener("click", async () => {
@@ -263,44 +433,397 @@
     await runSearch();
     search.focus();
   };
+  const audienceSelectMarkup = (name, selected = "public") => `
+    <label class="audience-select">Who can see this?
+      <select name="${name}">
+        <option value="public"${selected === "public" ? " selected" : ""}>Everyone</option>
+        <option value="contacts"${selected === "contacts" ? " selected" : ""}>My contacts</option>
+      </select>
+    </label>`;
   const renderStories = async () => {
     setTitle("Stories", "LITTLE LIFE UPDATES");
     elements.content.classList.remove("hidden");
     elements.content.innerHTML = `
-      <div class="content-heading"><div><h3>Stories</h3><p>Share a quick update. Stories disappear after 24 hours.</p></div></div>
-      <form class="story-form" id="story-form">
-        <textarea name="text" maxlength="280" placeholder="What's happening?"></textarea>
-        ${imagePickerMarkup("story-image", true)}
-        <button class="button button-yellow">Post story</button>
-      </form>
-      <div class="story-grid" id="story-grid"></div>`;
-    const storyPicker = setupImagePicker({ inputId: "story-image-input", dropId: "story-image-drop", previewId: "story-image-preview", maxFiles: 5 });
+      <div class="content-heading"><div><h3>Stories &amp; posts</h3><p>Catch up with your people and share a moment.</p></div></div>
+      <section class="story-strip" id="story-strip" aria-label="Stories and create actions"></section>
+      <div id="composer-shelf" hidden>
+        <form class="feed-composer" id="story-form" hidden>
+          <div class="composer-title"><strong>Add to your story</strong><small>Stories disappear after 24 hours.</small></div>
+          <textarea name="text" maxlength="280" placeholder="Add a caption to your story (optional)"></textarea>
+          ${mediaPickerMarkup("story-feed-media", 5)}
+          ${audienceSelectMarkup("visibility")}
+          <button class="button button-yellow">Share story</button>
+        </form>
+        <form class="feed-composer" id="post-form" hidden>
+          <div class="composer-title"><strong>Make a post</strong><small>Share an update with everyone.</small></div>
+          <textarea name="text" maxlength="1000" placeholder="What's on your mind?"></textarea>
+          ${mediaPickerMarkup("post-feed-media", 5)}
+          ${audienceSelectMarkup("visibility")}
+          <button class="button button-dark">Publish post</button>
+        </form>
+      </div>
+      <section class="feed-posts" id="feed-posts"></section>`;
+    const storyPicker = setupMediaPicker({ inputId: "story-feed-media-input", dropId: "story-feed-media-drop", previewId: "story-feed-media-preview", maxFiles: 5 });
+    const postPicker = setupMediaPicker({ inputId: "post-feed-media-input", dropId: "post-feed-media-drop", previewId: "post-feed-media-preview", maxFiles: 5 });
     const refresh = async () => {
-      const data = await chatApi("stories");
-      $("#story-grid").innerHTML = data.stories.length ? data.stories.map((story) => `
-        <article class="story-card"><div><strong>${escapeHtml(story.displayName)} <small>${escapeHtml(handle(story.username))}</small></strong>${story.text ? `<p>${escapeHtml(story.text)}</p>` : ""}${(story.images || []).map((image) => `<img class="story-image" src="${escapeHtml(image)}" alt="Story image">`).join("")}</div><small>${escapeHtml(new Date(story.createdAt).toLocaleString())}</small></article>`).join("") : `<p class="muted">No stories yet. Post the first one!</p>`;
+      const [feed, storyData] = await Promise.all([chatApi("feed"), chatApi("stories")]);
+      state.people = feed.users || [];
+      const currentUser = state.people.find((person) => person.id === state.user.id);
+      if (currentUser) state.user = { ...state.user, ...currentUser, statusImage: currentUser.hasStatus ? state.user.statusImage ?? null : null };
+      updateMyAvatar();
+      const stories = storyData.stories || [];
+      const storyAuthors = new Set(stories.map((story) => story.userId));
+      const createTile = (kind, label) => `
+        <button type="button" class="story-create-card" data-open-composer="${kind}" aria-label="Create ${label.toLowerCase()}">
+          <span class="story-create-cover">
+            <span class="story-create-photo">${state.user.profileImage ? `<img src="${escapeHtml(state.user.profileImage)}" alt="">` : escapeHtml(initials(state.user.displayName))}</span>
+            <span class="story-create-plus" aria-hidden="true">+</span>
+          </span>
+          <strong>${label}</strong>
+        </button>`;
+      const storyTile = (story) => {
+        const photo = (story.media || []).find((item) => item.type === "image")?.data || story.profileImage;
+        const ownStory = story.userId === state.user.id;
+        return `<article class="story-tile">
+          <button type="button" class="story-tile-open" data-profile-id="${escapeHtml(story.userId)}" aria-label="View ${escapeHtml(story.displayName)}'s story">
+            <span class="story-tile-cover">${photo ? `<img src="${escapeHtml(photo)}" alt="">` : `<span>${escapeHtml(initials(story.displayName))}</span>`}</span>
+            <span class="story-tile-avatar">${story.profileImage ? `<img src="${escapeHtml(story.profileImage)}" alt="">` : escapeHtml(initials(story.displayName))}</span>
+            <strong>${escapeHtml(ownStory ? "Your story" : story.displayName)}</strong>
+          </button>
+          ${ownStory ? `<button type="button" class="content-delete-button story-delete-button" data-delete-content="story" data-content-id="${escapeHtml(story.id)}" aria-label="Delete story">×</button>` : ""}
+        </article>`;
+      };
+      const statusTiles = state.people
+        .filter((person) => person.hasStatus && !storyAuthors.has(person.id))
+        .map((person) => storyTile({
+          userId: person.id,
+          displayName: person.displayName,
+          profileImage: person.statusImage || person.profileImage,
+          media: [],
+        }));
+      $("#story-strip").innerHTML = `
+        ${createTile("story", "Create story")}
+        ${createTile("post", "Create post")}
+        ${stories.map(storyTile).join("")}
+        ${statusTiles.join("")}`;
+      $("#feed-posts").innerHTML = feed.posts.length ? feed.posts.map((post) => `
+        <article class="feed-post">
+          <header class="feed-post-header">
+            ${avatarMarkup(state.people.find((person) => person.id === post.userId) || { ...post, hasActiveStory: false, hasStatus: false })}
+            <button type="button" class="feed-post-author profile-post-author" data-profile-id="${escapeHtml(post.userId)}">
+              <strong>${escapeHtml(post.displayName)}</strong><small>${escapeHtml(handle(post.username))} · ${escapeHtml(new Date(post.createdAt).toLocaleString())}</small>
+            </button>
+            ${post.userId === state.user.id ? `<button type="button" class="content-delete-button" data-delete-content="post" data-content-id="${escapeHtml(post.id)}" aria-label="Delete post">Delete</button>` : ""}
+          </header>
+          ${post.text ? `<p class="feed-post-text">${escapeHtml(post.text)}</p>` : ""}
+          ${mediaMarkup(post.media || []) ? `<div class="feed-post-media">${mediaMarkup(post.media || [])}</div>` : ""}
+          ${interactionPanelMarkup(post, "post")}
+        </article>`).join("") : `<p class="feed-empty">No posts yet. Share the first update!</p>`;
+      for (const post of feed.posts) {
+        const card = $(`.feed-post [data-interaction-panel][data-id="${CSS.escape(post.id)}"]`)?.closest(".feed-post");
+        if (card) bindInteractionPanel(card, post, "post");
+      }
+      elements.content.querySelectorAll("[data-delete-content]").forEach((button) => button.addEventListener("click", async () => {
+        const type = button.dataset.deleteContent;
+        const label = type === "story" ? "story" : "post";
+        if (!confirm(`Delete this ${label}? This cannot be undone.`)) return;
+        button.disabled = true;
+        try {
+          await postChat("delete_content", { type, targetId: button.dataset.contentId });
+          await refresh();
+          toast(`${label[0].toUpperCase()}${label.slice(1)} deleted.`);
+        } catch (error) {
+          button.disabled = false;
+          toast(error.message);
+        }
+      }));
     };
+    const storyForm = $("#story-form");
+    const postForm = $("#post-form");
+    const closeComposer = (form) => {
+      form.hidden = true;
+      $("#composer-shelf").append(form);
+      $("#overlay-root").innerHTML = "";
+    };
+    const openComposer = (kind) => {
+      const form = kind === "story" ? storyForm : postForm;
+      const title = kind === "story" ? "Add to your story" : "Make a post";
+      const overlay = $("#overlay-root");
+      overlay.innerHTML = `
+        <div class="modal-backdrop composer-backdrop">
+          <section class="composer-modal" role="dialog" aria-modal="true" aria-label="${title}">
+            <header class="composer-modal-header">
+              <strong>${title}</strong>
+              <button type="button" class="modal-close" aria-label="Close">×</button>
+            </header>
+          </section>
+        </div>`;
+      form.hidden = false;
+      $(".composer-modal", overlay).append(form);
+      const backdrop = $(".composer-backdrop", overlay);
+      $(".modal-close", overlay).addEventListener("click", () => closeComposer(form));
+      backdrop.addEventListener("click", (event) => {
+        if (event.target === backdrop) closeComposer(form);
+      });
+      $("textarea", form).focus();
+    };
+    $("#story-strip").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-open-composer]");
+      if (button) openComposer(button.dataset.openComposer);
+    });
     $("#story-form").addEventListener("submit", async (event) => {
       event.preventDefault();
-      const text = new FormData(event.currentTarget).get("text").toString().trim();
+      const form = event.currentTarget;
+      const formData = new FormData(form);
+      const text = formData.get("text").toString().trim();
       try {
-        await postChat("create_story", { text, images: storyPicker.getImages() });
-        event.currentTarget.reset();
+        await postChat("create_story", { text, media: storyPicker.getMedia(), visibility: formData.get("visibility") });
+        form.reset();
         storyPicker.clear();
+        closeComposer(form);
         await refresh();
         toast("Story posted.");
       } catch (error) { toast(error.message); }
     });
+    $("#post-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const formData = new FormData(form);
+      const text = formData.get("text").toString().trim();
+      try {
+        await postChat("create_post", { text, media: postPicker.getMedia(), visibility: formData.get("visibility") });
+        form.reset();
+        postPicker.clear();
+        closeComposer(form);
+        await refresh();
+        toast("Post shared.");
+      } catch (error) { toast(error.message); }
+    });
     await refresh();
+  };
+  const mediaPickerMarkup = (prefix, maxFiles) => `
+    <div class="image-picker">
+      <label class="image-drop" id="${prefix}-drop" for="${prefix}-input">
+        <span class="image-drop-icon">＋</span><strong>Drop photos or videos here, or browse</strong>
+        <small>JPG, PNG, WebP, GIF, MP4 or WebM · 4 MB total · up to ${maxFiles} files</small>
+      </label>
+      <input class="image-file-input" id="${prefix}-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" multiple>
+      <div class="image-preview-list" id="${prefix}-preview"></div>
+    </div>`;
+  const setupMediaPicker = ({ inputId, dropId, previewId, maxFiles }) => {
+    let media = [];
+    const input = $(`#${inputId}`);
+    const drop = $(`#${dropId}`);
+    const preview = $(`#${previewId}`);
+    const draw = () => {
+      preview.innerHTML = media.map((item, index) => `
+        <div class="image-preview">${item.type === "video" ? `<video src="${escapeHtml(item.data)}" muted></video>` : `<img src="${escapeHtml(item.data)}" alt="${escapeHtml(item.name)}">`}<button type="button" data-remove-media="${index}" aria-label="Remove file">×</button></div>`).join("");
+      preview.querySelectorAll("[data-remove-media]").forEach((button) => button.addEventListener("click", () => {
+        media.splice(Number(button.dataset.removeMedia), 1);
+        draw();
+      }));
+    };
+    const addFiles = async (fileList) => {
+      const files = [...fileList];
+      if (files.length + media.length > maxFiles) return toast(`Choose no more than ${maxFiles} files.`);
+      const accepted = ["image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4", "video/webm"];
+      if (files.some((file) => !accepted.includes(file.type))) return toast("Choose JPG, PNG, WebP, GIF, MP4, or WebM files.");
+      if (files.some((file) => file.size > (file.type.startsWith("image/") ? 1024 * 1024 : 4 * 1024 * 1024))) {
+        return toast("Images must be at most 1 MB and videos at most 4 MB.");
+      }
+      if (files.reduce((total, file) => total + file.size, media.reduce((total, item) => total + item.size, 0)) > 4 * 1024 * 1024) {
+        return toast("The combined upload size cannot exceed 4 MB.");
+      }
+      try {
+        const uploaded = await Promise.all(files.map((file) => new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve({ name: file.name, type: file.type.startsWith("video/") ? "video" : "image", data: String(reader.result), size: file.size });
+          reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+          reader.readAsDataURL(file);
+        })));
+        media.push(...uploaded);
+        draw();
+      } catch (error) { toast(error.message); }
+    };
+    input.addEventListener("change", () => { addFiles(input.files); input.value = ""; });
+    drop.addEventListener("dragover", (event) => { event.preventDefault(); drop.classList.add("drag-over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("drag-over"));
+    drop.addEventListener("drop", (event) => { event.preventDefault(); drop.classList.remove("drag-over"); addFiles(event.dataTransfer.files); });
+    draw();
+    return { getMedia: () => media.map(({ type, data }) => ({ type, data })), clear: () => { media = []; draw(); } };
+  };
+  const reactionOptions = ["👍", "❤️", "😂", "😮", "😢", "👏"];
+  const interactionPanelMarkup = (item, type) => {
+    const counts = item.reactionCounts || {};
+    const comments = item.comments || [];
+    return `<section class="interaction-panel" data-interaction-panel data-type="${type}" data-id="${escapeHtml(item.id)}">
+      <div class="reaction-buttons">${reactionOptions.map((emoji) => `
+        <button type="button" class="reaction-button${item.myReaction === emoji ? " selected" : ""}" data-react="${emoji}" aria-pressed="${item.myReaction === emoji}" aria-label="React with ${emoji}">
+          <span>${emoji}</span>${counts[emoji] ? `<small>${counts[emoji]}</small>` : ""}
+        </button>`).join("")}</div>
+      <div class="comment-list">${comments.map((comment) => `
+        <p><strong>${escapeHtml(comment.displayName || `@${comment.username || "user"}`)}</strong> ${escapeHtml(comment.text)}</p>`).join("")}</div>
+      <form class="comment-form">
+        <input name="text" type="text" maxlength="500" placeholder="Write a comment..." aria-label="Write a comment" required>
+        <button type="submit" aria-label="Post comment">Send</button>
+      </form>
+    </section>`;
+  };
+  const bindInteractionPanel = (root, item, type) => {
+    const panel = $("[data-interaction-panel]", root);
+    if (!panel) return;
+    const updatePanel = (interactions) => {
+      Object.assign(item, interactions);
+      panel.outerHTML = interactionPanelMarkup(item, type);
+      bindInteractionPanel(root, item, type);
+    };
+    panel.querySelectorAll("[data-react]").forEach((button) => button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        const data = await postChat("react_content", { type, targetId: item.id, emoji: button.dataset.react });
+        updatePanel(data.interactions);
+      } catch (error) {
+        button.disabled = false;
+        toast(error.message);
+      }
+    }));
+    $(".comment-form", panel).addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const input = $('input[name="text"]', event.currentTarget);
+      const text = input.value.trim();
+      if (!text) return;
+      const submit = $("button[type='submit']", event.currentTarget);
+      submit.disabled = true;
+      try {
+        const data = await postChat("comment_content", { type, targetId: item.id, text });
+        updatePanel(data.interactions);
+      } catch (error) {
+        submit.disabled = false;
+        toast(error.message);
+      }
+    });
+  };
+  $("#app-view").addEventListener("click", (event) => {
+    const avatar = event.target.closest("[data-profile-id]");
+    if (!avatar) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openProfile(avatar.dataset.profileId);
+  });
+  $("#app-view").addEventListener("keydown", (event) => {
+    const profile = event.target.closest(".story-chip[data-profile-id]");
+    if (profile && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      openProfile(profile.dataset.profileId);
+    }
+  });
+  const openProfile = async (userId) => {
+    try {
+      const data = await chatApi("profile", { userId });
+      const person = data.user;
+      const overlay = $("#overlay-root");
+      overlay.innerHTML = `
+        <div class="modal-backdrop" data-close-overlay>
+          <section class="profile-modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(person.displayName)}'s profile">
+            <button type="button" class="modal-close" data-close-overlay aria-label="Close">×</button>
+            ${avatarMarkup(person, "profile-avatar-large")}
+            <h2>${escapeHtml(person.displayName)}</h2><p class="profile-handle">${escapeHtml(handle(person.username))}</p>
+            ${person.id !== state.user.id && !state.admin ? `<button type="button" class="button button-yellow profile-message-button" id="profile-message">Message</button>` : ""}
+            ${person.status ? `<p class="profile-status">${escapeHtml(person.status)}</p>` : ""}
+            ${person.statusImage ? `<img class="profile-status-image" src="${escapeHtml(person.statusImage)}" alt="Status photo">` : ""}
+            ${person.id === state.user.id ? `<label class="profile-photo-upload">Change profile picture<input type="file" id="profile-picture-input" accept="image/jpeg,image/png,image/webp,image/gif"></label><button class="text-button" id="remove-profile-picture" type="button">Remove profile picture</button>` : ""}
+            <section class="profile-updates"><h3>Stories</h3>            ${data.stories.length ? data.stories.map((story) => `<div class="profile-story-entry" data-open-story="${escapeHtml(story.id)}" role="button" tabindex="0">${story.text ? escapeHtml(story.text) : "View story"} <small>${escapeHtml(new Date(story.createdAt).toLocaleString())}</small>${mediaMarkup(story.media || [], "profile-story-media")}</div>`).join("") : `<p class="muted">No active stories.</p>`}</section>
+            ${data.posts.length ? `<section class="profile-updates"><h3>Posts</h3>${data.posts.map((post) => `<article class="profile-post">${post.text ? `<p>${escapeHtml(post.text)}</p>` : ""}${mediaMarkup(post.media || [], "profile-story-media")}${interactionPanelMarkup(post, "post")}</article>`).join("")}</section>` : ""}
+          </section>
+        </div>`;
+      overlay.querySelectorAll("[data-close-overlay]").forEach((element) => element.addEventListener("click", (event) => {
+        if (event.target === element || element.classList.contains("modal-close")) overlay.innerHTML = "";
+      }));
+      $("#profile-message")?.addEventListener("click", async (event) => {
+        const button = event.currentTarget;
+        button.disabled = true;
+        try {
+          await postChat("add_contact", { username: person.username });
+          overlay.innerHTML = "";
+          await openItem({
+            kind: "dm",
+            id: person.id,
+            name: person.displayName,
+            username: person.username,
+            caption: handle(person.username),
+            profileImage: person.profileImage,
+            hasStatus: person.hasStatus,
+            hasActiveStory: person.hasActiveStory,
+            available: true,
+          });
+        } catch (error) {
+          button.disabled = false;
+          toast(error.message);
+        }
+      });
+      overlay.querySelectorAll("[data-open-story]").forEach((button) => button.addEventListener("click", (event) => {
+        if (event.target.closest("video")) return;
+        const story = data.stories.find((item) => item.id === button.dataset.openStory);
+        if (story) openStory(story, person);
+      }));
+      data.posts.forEach((post) => {
+        const card = overlay.querySelector(`.profile-post [data-interaction-panel][data-id="${CSS.escape(post.id)}"]`)?.closest(".profile-post");
+        if (card) bindInteractionPanel(card, post, "post");
+      });
+      $("#profile-picture-input")?.addEventListener("change", async (event) => {
+        const [file] = event.target.files;
+        if (!file) return;
+        if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type) || file.size > 1024 * 1024) {
+          toast("Choose a JPG, PNG, WebP, or GIF image under 1 MB.");
+          event.target.value = "";
+          return;
+        }
+        try {
+          const image = await readImage(file);
+          const updated = await postChat("set_profile_image", { image: image.data });
+          state.user.profileImage = updated.profileImage;
+          await showApp();
+          await openProfile(userId);
+          toast("Profile picture updated.");
+        } catch (error) { toast(error.message); }
+      });
+      $("#remove-profile-picture")?.addEventListener("click", async () => {
+        try {
+          await postChat("set_profile_image", { image: "" });
+          state.user.profileImage = null;
+          await showApp();
+          await openProfile(userId);
+        } catch (error) { toast(error.message); }
+      });
+    } catch (error) { toast(error.message); }
+  };
+  const openStory = (story, author) => {
+    const media = story.media || [];
+    $("#overlay-root").innerHTML = `
+      <div class="modal-backdrop story-backdrop" data-close-overlay>
+        <section class="story-viewer" role="dialog" aria-modal="true" aria-label="Story by ${escapeHtml(author.displayName)}">
+          <button type="button" class="modal-close" data-close-overlay aria-label="Close">×</button>
+          <header>${avatarMarkup(author)}<div><strong>${escapeHtml(author.displayName)}</strong><small>${escapeHtml(new Date(story.createdAt).toLocaleString())}</small></div></header>
+          ${story.text ? `<p>${escapeHtml(story.text)}</p>` : ""}
+          <div class="story-viewer-media">${mediaMarkup(media, "story-viewer-item")}</div>
+          ${interactionPanelMarkup(story, "story")}
+        </section>
+      </div>`;
+    bindInteractionPanel($("#overlay-root"), story, "story");
+    $("#overlay-root").querySelectorAll("[data-close-overlay]").forEach((element) => element.addEventListener("click", (event) => {
+      if (event.target === element || element.classList.contains("modal-close")) $("#overlay-root").innerHTML = "";
+    }));
+    $("#overlay-root").querySelectorAll("[data-profile-id]").forEach((button) => button.addEventListener("click", () => openProfile(button.dataset.profileId)));
   };
   const renderStatus = () => {
     setTitle("Update status", "A LITTLE LIFE UPDATE");
     elements.content.classList.remove("hidden");
     elements.content.innerHTML = `
-      <div class="content-heading"><div><h3>Your status</h3><p>Share a short message, a photo, or both.</p></div></div>
+      <div class="content-heading"><div><h3>Your status</h3><p>Share a short message, a photo, or both. Statuses expire after 24 hours.</p></div></div>
       <form class="status-form" id="status-form">
         <textarea name="status" maxlength="80" placeholder="What's your status?" aria-label="Status text">${escapeHtml(state.user.status || "")}</textarea>
         ${imagePickerMarkup("status-image", false)}
+        ${audienceSelectMarkup("visibility", state.user.statusVisibility || "public")}
         <div class="status-form-actions"><button class="button button-yellow" type="submit">Save status</button><button class="text-button" type="button" id="clear-status">Clear status</button></div>
       </form>`;
     const picker = setupImagePicker({
@@ -312,11 +835,16 @@
     });
     $("#status-form").addEventListener("submit", async (event) => {
       event.preventDefault();
-      const status = new FormData(event.currentTarget).get("status").toString().trim();
+      const formData = new FormData(event.currentTarget);
+      const status = formData.get("status").toString().trim();
       try {
-        const data = await postChat("set_status", { status, image: picker.getImages()[0] || "" });
+        const data = await postChat("set_status", { status, image: picker.getImages()[0] || "", visibility: formData.get("visibility") });
         state.user.status = data.status;
         state.user.statusImage = data.statusImage;
+        state.user.statusVisibility = data.visibility;
+        state.user.statusExpiresAt = data.statusExpiresAt;
+        state.user.hasStatus = Boolean(data.status || data.statusImage);
+        updateMyAvatar();
         $("#my-status").textContent = data.status || (data.statusImage ? "Photo status" : "Set a status");
         toast("Status updated.");
         showView("welcome");
@@ -324,9 +852,14 @@
     });
     $("#clear-status").addEventListener("click", async () => {
       try {
-        await postChat("set_status", { status: "", image: "" });
+        const visibility = $('select[name="visibility"]', $("#status-form")).value;
+        const data = await postChat("set_status", { status: "", image: "", visibility });
         state.user.status = "";
         state.user.statusImage = null;
+        state.user.statusVisibility = data.visibility;
+        state.user.statusExpiresAt = null;
+        state.user.hasStatus = false;
+        updateMyAvatar();
         $("#my-status").textContent = "Set a status";
         toast("Status cleared.");
         showView("welcome");
