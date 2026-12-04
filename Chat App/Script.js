@@ -10,11 +10,40 @@
     messageForm: $("#message-form"), messageInput: $("#message-input"), chatNote: $("#chat-note"),
     conversationList: $("#conversation-list"), toastRegion: $("#toast-region"),
   };
-  const state = { user: null, csrf: "", admin: false, authMode: "login", view: "welcome", current: null, contacts: [], conversations: [], groups: [], people: [], unreadCounts: {}, mutedConversations: new Set(), notificationIds: {}, notificationsReady: false, pollTimer: null, unreadTimer: null, pageTitle: "Messages", mobileOpen: false };
+  const state = { user: null, csrf: "", admin: false, authMode: "login", view: "welcome", current: null, contacts: [], conversations: [], groups: [], people: [], unreadCounts: {}, mutedConversations: new Set(), notificationIds: {}, notificationsReady: false, pollTimer: null, unreadTimer: null, pageTitle: "Messages", mobileOpen: false, messagePicker: null };
 
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[char]);
+  const linkifyText = (value) => {
+    const text = String(value ?? "");
+    const urlPattern = /https?:\/\/[^\s<>]+|www\.[^\s<>]+|(?<![@\w])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>]*)?/gi;
+    let output = "";
+    let lastIndex = 0;
+    for (const match of text.matchAll(urlPattern)) {
+      const rawUrl = match[0];
+      let url = rawUrl;
+      while (/[.,!?;:]$/.test(url)) url = url.slice(0, -1);
+      while (url.endsWith(")") && (url.match(/\(/g) || []).length < (url.match(/\)/g) || []).length) url = url.slice(0, -1);
+      while (url.endsWith("]") && (url.match(/\[/g) || []).length < (url.match(/\]/g) || []).length) url = url.slice(0, -1);
+      const start = match.index;
+      output += escapeHtml(text.slice(lastIndex, start));
+      const href = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+      let safeUrl = false;
+      try {
+        const parsed = new URL(href);
+        safeUrl = parsed.protocol === "http:" || parsed.protocol === "https:";
+      } catch {}
+      if (safeUrl && url) {
+        output += `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>`;
+      } else {
+        output += escapeHtml(url);
+      }
+      output += escapeHtml(rawUrl.slice(url.length));
+      lastIndex = start + rawUrl.length;
+    }
+    return output + escapeHtml(text.slice(lastIndex));
+  };
   const handle = (username) => `@${username}`;
   const initials = (name) => String(name || "?").trim().slice(0, 1).toUpperCase();
   const avatarMarkup = (person, size = "") => {
@@ -199,6 +228,7 @@
     }
     if (view === "admin") return renderAdmin();
     if (view === "settings") return renderSettings();
+    if (view === "about") return renderAbout();
   };
   const loadContacts = async () => {
     const data = await chatApi("contacts");
@@ -338,6 +368,7 @@
   };
   const openItem = async (item) => {
     if (!item) return;
+    state.messagePicker?.clear();
     state.current = item;
     state.view = "conversation";
     clearInterval(state.pollTimer);
@@ -351,6 +382,14 @@
     elements.welcome.classList.add("hidden");
     elements.content.classList.add("hidden");
     elements.conversation.classList.remove("hidden");
+    if (!state.messagePicker) {
+      state.messagePicker = setupMediaPicker({
+        inputId: "message-media-input",
+        dropId: "message-media-drop",
+        previewId: "message-media-preview",
+        maxFiles: 5,
+      });
+    }
     const muteKey = `${state.current.kind}:${state.current.id}`;
     const muted = state.mutedConversations.has(muteKey) || Boolean(state.current.muted);
     elements.chatHeader.innerHTML = `
@@ -391,7 +430,9 @@
       const mine = message.userId === state.user.id;
       const author = state.current.kind === "dm" ? "" : `<span class="message-author">${escapeHtml(message.displayName)} · ${escapeHtml(handle(message.username))}</span>`;
       const receipt = mine && state.current.kind === "dm" ? `<span class="message-receipt">${(message.seenBy || []).includes(state.current.id) ? "Seen" : "Sent"}</span>` : "";
-      return `<article class="message-row${mine ? " mine" : ""}">${author}<div class="message-bubble">${escapeHtml(message.text)}</div><div class="message-meta"><time class="message-time">${escapeHtml(formatTime(message.createdAt))}</time>${receipt}</div></article>`;
+      const text = message.text ? linkifyText(message.text) : "";
+      const media = mediaMarkup(message.media || [], "message-media-item");
+      return `<article class="message-row${mine ? " mine" : ""}">${author}<div class="message-bubble">${text}${media ? `<div class="message-media">${media}</div>` : ""}</div><div class="message-meta"><time class="message-time">${escapeHtml(formatTime(message.createdAt))}</time>${receipt}</div></article>`;
     }).join("") : `<p class="empty-messages">No messages yet. Say hello!</p>`;
     elements.messageList.scrollTop = elements.messageList.scrollHeight;
     if (state.current.kind === "dm") await refreshUnreadCounts();
@@ -515,7 +556,7 @@
             </button>
             ${post.userId === state.user.id ? `<button type="button" class="content-delete-button" data-delete-content="post" data-content-id="${escapeHtml(post.id)}" aria-label="Delete post">Delete</button>` : ""}
           </header>
-          ${post.text ? `<p class="feed-post-text">${escapeHtml(post.text)}</p>` : ""}
+          ${post.text ? `<p class="feed-post-text">${linkifyText(post.text)}</p>` : ""}
           ${mediaMarkup(post.media || []) ? `<div class="feed-post-media">${mediaMarkup(post.media || [])}</div>` : ""}
           ${interactionPanelMarkup(post, "post")}
         </article>`).join("") : `<p class="feed-empty">No posts yet. Share the first update!</p>`;
@@ -662,7 +703,7 @@
           <span>${emoji}</span>${counts[emoji] ? `<small>${counts[emoji]}</small>` : ""}
         </button>`).join("")}</div>
       <div class="comment-list">${comments.map((comment) => `
-        <p><strong>${escapeHtml(comment.displayName || `@${comment.username || "user"}`)}</strong> ${escapeHtml(comment.text)}</p>`).join("")}</div>
+        <p><strong>${escapeHtml(comment.displayName || `@${comment.username || "user"}`)}</strong> ${linkifyText(comment.text)}</p>`).join("")}</div>
       <form class="comment-form">
         <input name="text" type="text" maxlength="500" placeholder="Write a comment..." aria-label="Write a comment" required>
         <button type="submit" aria-label="Post comment">Send</button>
@@ -729,11 +770,11 @@
             ${avatarMarkup(person, "profile-avatar-large")}
             <h2>${escapeHtml(person.displayName)}</h2><p class="profile-handle">${escapeHtml(handle(person.username))}</p>
             ${person.id !== state.user.id && !state.admin ? `<button type="button" class="button button-yellow profile-message-button" id="profile-message">Message</button>` : ""}
-            ${person.status ? `<p class="profile-status">${escapeHtml(person.status)}</p>` : ""}
+            ${person.status ? `<p class="profile-status">${linkifyText(person.status)}</p>` : ""}
             ${person.statusImage ? `<img class="profile-status-image" src="${escapeHtml(person.statusImage)}" alt="Status photo">` : ""}
             ${person.id === state.user.id ? `<label class="profile-photo-upload">Change profile picture<input type="file" id="profile-picture-input" accept="image/jpeg,image/png,image/webp,image/gif"></label><button class="text-button" id="remove-profile-picture" type="button">Remove profile picture</button>` : ""}
-            <section class="profile-updates"><h3>Stories</h3>            ${data.stories.length ? data.stories.map((story) => `<div class="profile-story-entry" data-open-story="${escapeHtml(story.id)}" role="button" tabindex="0">${story.text ? escapeHtml(story.text) : "View story"} <small>${escapeHtml(new Date(story.createdAt).toLocaleString())}</small>${mediaMarkup(story.media || [], "profile-story-media")}</div>`).join("") : `<p class="muted">No active stories.</p>`}</section>
-            ${data.posts.length ? `<section class="profile-updates"><h3>Posts</h3>${data.posts.map((post) => `<article class="profile-post">${post.text ? `<p>${escapeHtml(post.text)}</p>` : ""}${mediaMarkup(post.media || [], "profile-story-media")}${interactionPanelMarkup(post, "post")}</article>`).join("")}</section>` : ""}
+            <section class="profile-updates"><h3>Stories</h3>            ${data.stories.length ? data.stories.map((story) => `<div class="profile-story-entry" data-open-story="${escapeHtml(story.id)}" role="button" tabindex="0">${story.text ? linkifyText(story.text) : "View story"} <small>${escapeHtml(new Date(story.createdAt).toLocaleString())}</small>${mediaMarkup(story.media || [], "profile-story-media")}</div>`).join("") : `<p class="muted">No active stories.</p>`}</section>
+            ${data.posts.length ? `<section class="profile-updates"><h3>Posts</h3>${data.posts.map((post) => `<article class="profile-post">${post.text ? `<p>${linkifyText(post.text)}</p>` : ""}${mediaMarkup(post.media || [], "profile-story-media")}${interactionPanelMarkup(post, "post")}</article>`).join("")}</section>` : ""}
           </section>
         </div>`;
       overlay.querySelectorAll("[data-close-overlay]").forEach((element) => element.addEventListener("click", (event) => {
@@ -762,7 +803,7 @@
         }
       });
       overlay.querySelectorAll("[data-open-story]").forEach((button) => button.addEventListener("click", (event) => {
-        if (event.target.closest("video")) return;
+        if (event.target.closest("video, a")) return;
         const story = data.stories.find((item) => item.id === button.dataset.openStory);
         if (story) openStory(story, person);
       }));
@@ -804,7 +845,7 @@
         <section class="story-viewer" role="dialog" aria-modal="true" aria-label="Story by ${escapeHtml(author.displayName)}">
           <button type="button" class="modal-close" data-close-overlay aria-label="Close">×</button>
           <header>${avatarMarkup(author)}<div><strong>${escapeHtml(author.displayName)}</strong><small>${escapeHtml(new Date(story.createdAt).toLocaleString())}</small></div></header>
-          ${story.text ? `<p>${escapeHtml(story.text)}</p>` : ""}
+          ${story.text ? `<p>${linkifyText(story.text)}</p>` : ""}
           <div class="story-viewer-media">${mediaMarkup(media, "story-viewer-item")}</div>
           ${interactionPanelMarkup(story, "story")}
         </section>
@@ -935,6 +976,21 @@
     draw();
     return { getImages: () => images.map((image) => image.data), clear: () => { images = []; draw(); } };
   };
+  const renderAbout = async () => {
+    setTitle("About", "ABOUT PING");
+    elements.content.classList.remove("hidden");
+    elements.content.innerHTML = `<p class="muted">Loading About...</p>`;
+    try {
+      const response = await fetch("about.txt", { headers: { Accept: "text/plain" } });
+      if (!response.ok) throw new Error(`Could not load about.txt (HTTP ${response.status}).`);
+      const aboutText = await response.text();
+      elements.content.innerHTML = `
+        <div class="content-heading"><div><h3>About Ping</h3><p>What this app is about.</p></div></div>
+        <article class="about-card">${linkifyText(aboutText.trim())}</article>`;
+    } catch (error) {
+      elements.content.innerHTML = `<p class="form-error">${escapeHtml(error.message || "Could not load about.txt.")}</p>`;
+    }
+  };
   const renderSettings = () => {
     setTitle("Settings", "MAKE IT YOURS");
     elements.content.classList.remove("hidden");
@@ -1045,15 +1101,24 @@
   elements.messageForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const text = elements.messageInput.value.trim();
-    if (!text || !state.current) return;
+    const media = state.messagePicker?.getMedia() || [];
+    if ((!text && !media.length) || !state.current) return;
     const current = state.current;
+    const submitButton = $("button[type='submit']", elements.messageForm);
+    submitButton.disabled = true;
     elements.messageInput.value = "";
     try {
-      if (current.kind === "dm") await postChat("send_dm", { userId: current.id, text });
-      else if (current.kind === "group") await postChat("send_group", { groupId: current.id, text });
-      else await postChat("send_global", { text });
+      if (current.kind === "dm") await postChat("send_dm", { userId: current.id, text, media });
+      else if (current.kind === "group") await postChat("send_group", { groupId: current.id, text, media });
+      else await postChat("send_global", { text, media });
+      state.messagePicker.clear();
       await refreshMessages();
-    } catch (error) { elements.messageInput.value = text; toast(error.message); }
+    } catch (error) {
+      elements.messageInput.value = text;
+      toast(error.message);
+    } finally {
+      submitButton.disabled = false;
+    }
   });
   $("#status-button").addEventListener("click", async () => {
     showView("status");

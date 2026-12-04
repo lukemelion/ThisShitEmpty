@@ -49,6 +49,7 @@
         <button class="nav-link" data-view="discover"><span>⌕</span> Find people</button>
         <button class="nav-link" data-view="stories"><span>◉</span> Stories</button>
         <button class="nav-link" data-view="global"><span>◎</span> Global chat</button>
+        <button class="nav-link" data-view="about"><span>ⓘ</span> About</button>
         <button class="nav-link hidden" id="admin-link" data-view="admin"><span>▦</span> Admin dashboard</button>
         <button class="nav-link" id="logout-button"><span>↪</span> Sign out</button>
       </div>
@@ -72,8 +73,12 @@
           <header class="chat-header" id="chat-header"></header>
           <div class="message-list" id="message-list" aria-live="polite"></div>
           <form class="composer" id="message-form">
-            <input id="message-input" name="message" maxlength="2000" autocomplete="off" placeholder="Send a message..." required aria-label="Message">
+            <label class="message-attach-button" id="message-media-drop" for="message-media-input" title="Attach photos or videos" aria-label="Attach photos or videos">＋
+              <input class="image-file-input" id="message-media-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" multiple>
+            </label>
+            <input id="message-input" name="message" maxlength="2000" autocomplete="off" placeholder="Send a message..." aria-label="Message">
             <button type="submit" class="send-button" aria-label="Send message">↑</button>
+            <div class="image-preview-list message-media-preview" id="message-media-preview"></div>
           </form>
           <p class="chat-note" id="chat-note"></p>
         </section>

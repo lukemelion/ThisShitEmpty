@@ -1,4 +1,7 @@
 Options -Indexes
-<FilesMatch "^(Users|DMs|Groups)\.json$">
+<FilesMatch "(?i)\.(json|env|log|ini|bak|sql)$">
+  Require all denied
+</FilesMatch>
+<FilesMatch "^\.">
   Require all denied
 </FilesMatch>

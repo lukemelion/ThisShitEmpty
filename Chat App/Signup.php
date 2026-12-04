@@ -24,9 +24,24 @@ function respond(array $payload, int $status = 200): never
     exit;
 }
 
+function data_store_path(string $filename): string
+{
+    if (!in_array($filename, ['Users.json', 'DMs.json', 'Groups.json'], true)) {
+        throw new InvalidArgumentException('Unknown data store.');
+    }
+    $configuredDirectory = getenv('CHAT_DATA_DIR');
+    $directory = is_string($configuredDirectory) && trim($configuredDirectory) !== ''
+        ? (rtrim(trim($configuredDirectory), '/\\') ?: DIRECTORY_SEPARATOR)
+        : __DIR__;
+    if (!is_dir($directory) || !is_writable($directory)) {
+        throw new RuntimeException('The configured chat data directory must exist and be writable by PHP.');
+    }
+    return $directory . DIRECTORY_SEPARATOR . $filename;
+}
+
 function read_store(string $filename, array $default): array
 {
-    $path = __DIR__ . '/' . $filename;
+    $path = data_store_path($filename);
     $handle = fopen($path, 'c+');
     if ($handle === false) {
         throw new RuntimeException('Unable to open data store.');
@@ -49,7 +64,7 @@ function read_store(string $filename, array $default): array
 
 function update_store(string $filename, array $default, callable $update): mixed
 {
-    $path = __DIR__ . '/' . $filename;
+    $path = data_store_path($filename);
     $handle = fopen($path, 'c+');
     if ($handle === false) {
         throw new RuntimeException('Unable to open data store.');

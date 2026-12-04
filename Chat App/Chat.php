@@ -689,10 +689,11 @@ function handle_chat_action(): void
         if ($target === null || !empty($target['disabled']) || user_is_blocked($actor, $target)) {
             respond(['error' => 'This conversation is unavailable.'], 403);
         }
-        if ($text === '' || strlen($text) > 2000) {
-            respond(['error' => 'Messages must be between 1 and 2000 characters.'], 422);
+        $media = validate_media($body['media'] ?? [], 5);
+        if (($text === '' && $media === []) || strlen($text) > 2000) {
+            respond(['error' => 'Add message text or an image/video. Text can be up to 2000 characters.'], 422);
         }
-        $message = ['id' => bin2hex(random_bytes(12)), 'userId' => $actor['id'], 'username' => $actor['username'], 'displayName' => $actor['displayName'], 'text' => $text, 'seenBy' => [], 'createdAt' => gmdate(DATE_ATOM)];
+        $message = ['id' => bin2hex(random_bytes(12)), 'userId' => $actor['id'], 'username' => $actor['username'], 'displayName' => $actor['displayName'], 'text' => $text, 'media' => $media, 'seenBy' => [], 'createdAt' => gmdate(DATE_ATOM)];
         update_store('Users.json', ['users' => [], 'stories' => []], static function (array &$data) use ($actor, $target): void {
             foreach ($data['users'] as &$user) {
                 if (($user['id'] ?? '') === $actor['id']) {
@@ -744,10 +745,11 @@ function handle_chat_action(): void
             respond(['error' => 'Admin accounts cannot send messages.'], 403);
         }
         $text = trim((string)($body['text'] ?? ''));
-        if ($text === '' || strlen($text) > 2000) {
-            respond(['error' => 'Messages must be between 1 and 2000 characters.'], 422);
+        $media = validate_media($body['media'] ?? [], 5);
+        if (($text === '' && $media === []) || strlen($text) > 2000) {
+            respond(['error' => 'Add message text or an image/video. Text can be up to 2000 characters.'], 422);
         }
-        $message = ['id' => bin2hex(random_bytes(12)), 'userId' => $actor['id'], 'username' => $actor['username'], 'displayName' => $actor['displayName'], 'text' => $text, 'createdAt' => gmdate(DATE_ATOM)];
+        $message = ['id' => bin2hex(random_bytes(12)), 'userId' => $actor['id'], 'username' => $actor['username'], 'displayName' => $actor['displayName'], 'text' => $text, 'media' => $media, 'createdAt' => gmdate(DATE_ATOM)];
         $result = update_store('Groups.json', ['groups' => [], 'global' => []], static function (array &$store) use ($action, $body, $actor, $message): array {
             if ($action === 'send_global') {
                 $store['global'][] = $message;

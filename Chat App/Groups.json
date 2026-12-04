@@ -1,4 +1,107 @@
 {
-  "groups": {},
-  "global": []
+    "groups": {
+        "1b6e2b3746958a559107237f": {
+            "id": "1b6e2b3746958a559107237f",
+            "name": "Random Ahh GC",
+            "createdBy": "0117d338fafb55a321eb54402f55bf52",
+            "members": [
+                "0117d338fafb55a321eb54402f55bf52",
+                "740303a2fbbc73b0cbdf3e3e58144030",
+                "80351bc6e9392bf3b989aeb606a7c7d1"
+            ],
+            "messages": [
+                {
+                    "id": "a9cd7310a8c4f0652aa58eba",
+                    "userId": "0117d338fafb55a321eb54402f55bf52",
+                    "username": "lukeharris017",
+                    "displayName": "Luke HARRIS",
+                    "text": "Yooooo",
+                    "createdAt": "2026-12-03T22:16:07+00:00"
+                },
+                {
+                    "id": "9e7e1748cf9043266d5da31f",
+                    "userId": "0117d338fafb55a321eb54402f55bf52",
+                    "username": "lukeharris017",
+                    "displayName": "Luke HARRIS",
+                    "text": "go to this link https://shiny-space-memory-x55xqvrw7wgwc6qrj-8000.app.github.dev/",
+                    "createdAt": "2026-12-04T02:10:58+00:00"
+                }
+            ],
+            "createdAt": "2026-12-03T22:16:03+00:00"
+        }
+    },
+    "global": [
+        {
+            "id": "2acc86b017e1ed7958c5cda6",
+            "userId": "0117d338fafb55a321eb54402f55bf52",
+            "username": "lukeharris017",
+            "displayName": "Luke HARRIS",
+            "text": "Bug Report: Max Curry",
+            "createdAt": "2026-12-03T22:24:31+00:00"
+        },
+        {
+            "id": "858ebd23c0ad1e688fb15d20",
+            "userId": "0117d338fafb55a321eb54402f55bf52",
+            "username": "lukeharris017",
+            "displayName": "Luke HARRIS",
+            "text": "Bug: Spamming",
+            "createdAt": "2026-12-03T22:24:36+00:00"
+        },
+        {
+            "id": "a97a7ee69cc11610132050b3",
+            "userId": "aeecc0ae4d417e80a47eb1383d88bb77",
+            "username": "ilikebmws345",
+            "displayName": "max likes bmw",
+            "text": "i",
+            "createdAt": "2026-12-03T22:24:47+00:00"
+        },
+        {
+            "id": "264a3d8904cf0335ef6b2a11",
+            "userId": "aeecc0ae4d417e80a47eb1383d88bb77",
+            "username": "ilikebmws345",
+            "displayName": "max likes bmw",
+            "text": "like",
+            "createdAt": "2026-12-03T22:24:49+00:00"
+        },
+        {
+            "id": "e1e8bd425cf0b27f8c1dc136",
+            "userId": "aeecc0ae4d417e80a47eb1383d88bb77",
+            "username": "ilikebmws345",
+            "displayName": "max likes bmw",
+            "text": "curry",
+            "createdAt": "2026-12-03T22:24:51+00:00"
+        },
+        {
+            "id": "fb3ab88b07a39e7d5e5492d9",
+            "userId": "0117d338fafb55a321eb54402f55bf52",
+            "username": "lukeharris017",
+            "displayName": "Luke HARRIS",
+            "text": "we know",
+            "createdAt": "2026-12-03T22:25:13+00:00"
+        },
+        {
+            "id": "3f5a8cb0913e1f19ffacf599",
+            "userId": "0117d338fafb55a321eb54402f55bf52",
+            "username": "lukeharris017",
+            "displayName": "Luke HARRIS",
+            "text": "\ud83d\ude0c",
+            "createdAt": "2026-12-03T22:25:30+00:00"
+        },
+        {
+            "id": "c2efb5f44b964bba6f0af8b7",
+            "userId": "0117d338fafb55a321eb54402f55bf52",
+            "username": "lukeharris017",
+            "displayName": "Luke HARRIS",
+            "text": "link test",
+            "createdAt": "2026-12-03T22:26:22+00:00"
+        },
+        {
+            "id": "0f3195ec8b88e53b92436069",
+            "userId": "0117d338fafb55a321eb54402f55bf52",
+            "username": "lukeharris017",
+            "displayName": "Luke HARRIS",
+            "text": "https://search.brave.com",
+            "createdAt": "2026-12-03T22:26:22+00:00"
+        }
+    ]
 }
